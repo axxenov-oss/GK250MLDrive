@@ -11,7 +11,6 @@ public:
     void resized() override;
 
 private:
-    GK250MLDriveAudioProcessor& processor;
     juce::Slider gainSlider;
     juce::Label gainLabel;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainAttachment;

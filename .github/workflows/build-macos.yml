@@ -1,4 +1,4 @@
-name: Build 250ML Drive for macOS
+name: Build 250ML Drive v0.2.0 for macOS
 
 on:
   workflow_dispatch:
@@ -76,7 +76,7 @@ jobs:
           fi
 
           cat > package/INSTALL_RU.txt <<'EOF'
-          250ML Drive — установка на macOS
+          250ML Drive v0.2.0 — установка на macOS
 
           VST3:
             Скопируйте «250ML Drive.vst3» в:
@@ -90,19 +90,19 @@ jobs:
           Сборка универсальная: Intel x86_64 и Apple Silicon arm64.
           Минимальная целевая версия macOS: 11.0.
           Этот CI-архив не подписан Developer ID и не нотарифицирован Apple.
-          Это поведенческая GK 250ML-inspired модель, не точная копия схемы.
-          Кабинет и динамик не эмулируются.
+          Это circuit-derived поведенческая модель Lead-канала GK 250ML.
+          Полная транзисторная SPICE-копия и cabinet simulation отсутствуют.
           EOF
 
-          ditto -c -k --sequesterRsrc --keepParent package dist/250ML-Drive-macOS-universal.zip
-          shasum -a 256 dist/250ML-Drive-macOS-universal.zip | tee dist/SHA256SUMS.txt
+          ditto -c -k --sequesterRsrc --keepParent package dist/250ML-Drive-v0.2.0-macOS-universal.zip
+          shasum -a 256 dist/250ML-Drive-v0.2.0-macOS-universal.zip | tee dist/SHA256SUMS.txt
 
       - name: Upload ready-to-install macOS package
         uses: actions/upload-artifact@v4
         with:
-          name: 250ML-Drive-macOS-universal
+          name: 250ML-Drive-v0.2.0-macOS-universal
           path: |
-            dist/250ML-Drive-macOS-universal.zip
+            dist/250ML-Drive-v0.2.0-macOS-universal.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0

@@ -7,6 +7,7 @@ namespace gk250ml
 namespace
 {
 constexpr double pi = 3.1415926535897932384626433832795;
+constexpr float lf353SupplyLimit = 1.10f;
 
 inline void normalise(double& b0, double& b1, double& b2,
                       double& a0, double& a1, double& a2) noexcept
@@ -91,59 +92,128 @@ void GK250MLDSP::prepare(double oversampledSampleRate) noexcept
 {
     fs = std::max(oversampledSampleRate, 48000.0);
 
-    // Published 250ML block diagram shows an input buffer with ~50 Hz and
-    // ~30 kHz limits, plus a mid-cut pre-distortion voicing filter.
+    // GK's input buffer: approximately 50 Hz high-pass and 30 kHz low-pass.
     inputHighPass.setHighPass(fs, 50.0, 0.7071067811865476);
     inputLowPass.setLowPass(fs, 30000.0, 0.7071067811865476);
-    preEmphasis.setPeaking(fs, 200.0, -3.4, 0.78);
 
-    // Lead-branch post-filter: second-order low-pass close to 3 kHz.
+    // Channel B's pre-distortion voicing has a mid-cut centred around 200 Hz.
+    // The depth is a fixed reference setting; no tone controls are exposed.
+    preDistortionNotch.setPeaking(fs, 200.0, -3.4, 0.78);
+
+    // Lead branch post-distortion filter: second-order low-pass close to 3 kHz.
     leadPostLowPass.setLowPass(fs, 3000.0, 0.7071067811865476);
 
-    // Small DC blocker after the asymmetric stage models and protects hosts
-    // from accumulated DC without changing guitar-band tone.
+    // Small DC blocker models the coupled analogue stages and prevents DC drift.
     dcBlocker.setHighPass(fs, 8.0, 0.7071067811865476);
+
     reset();
+    setGain(gain);
 }
 
 void GK250MLDSP::reset() noexcept
 {
     inputHighPass.reset();
     inputLowPass.reset();
-    preEmphasis.reset();
+    preDistortionNotch.reset();
     leadPostLowPass.reset();
     dcBlocker.reset();
 }
 
-float GK250MLDSP::currentLimiterPair(float x, float limit, float asymmetry) noexcept
+void GK250MLDSP::setGain(float newGain) noexcept
 {
-    // Smooth current-limiter transfer curve. A small stage-specific imbalance
-    // keeps the three cascaded sections from sounding like one generic clipper.
-    // The pair is approximately symmetrical, as expected from matched FETs.
-    const float positiveLimit = limit * (1.0f + asymmetry);
-    const float negativeLimit = limit * (1.0f - asymmetry);
-    if (x >= 0.0f)
-        return positiveLimit * std::tanh(x / positiveLimit);
-    return -negativeLimit * std::tanh((-x) / negativeLimit);
+    gain = std::clamp(newGain, 0.0f, 10.0f);
+    const float g = gain / 10.0f;
+
+    // The single user control acts as a macro for the three Channel-B
+    // gain/trim points (R36, R37 and R35 in the service procedure).
+    // Factory calibration measures U6, U10 and the low-input U10 condition;
+    // these stage-drive curves are our normalized digital mapping of those
+    // three interacting adjustments, not literal resistor values.
+    drive1 = 1.0f + 3.3f * g;
+    drive2 = 1.0f + 3.0f * g;
+    drive3 = 1.0f + 2.6f * g;
+
+    // Fixed post-level compensation: changing Gain primarily changes
+    // distortion/compression rather than simply making the plug-in louder.
+    outputCompensation = 1.0f / (1.0f + 0.45f * gain);
+}
+
+float GK250MLDSP::jfetCurrentMilliAmps(float vds, float vgsOff,
+                                      float idssMilliAmps,
+                                      float outputConductance) noexcept
+{
+    const float magnitude = std::abs(vds);
+    const float pinchOff = std::max(vgsOff, 0.25f);
+    const float normalizedVds = magnitude / pinchOff;
+
+    // JFET square-law in the ohmic region (VDS < |VP|), reaching IDSS at
+    // pinch-off with zero slope. Beyond pinch-off the device is a current
+    // regulator; a small output-conductance term prevents an ideal hard rail.
+    float normalizedCurrent = 0.0f;
+    if (normalizedVds < 1.0f)
+    {
+        normalizedCurrent = 2.0f * normalizedVds
+                          - normalizedVds * normalizedVds;
+    }
+    else
+    {
+        normalizedCurrent = 1.0f + outputConductance * (magnitude - pinchOff);
+    }
+
+    return std::max(0.0f, normalizedCurrent) * idssMilliAmps;
+}
+
+float GK250MLDSP::currentClipper(float input, float drive,
+                                 const JfetPair& pair) noexcept
+{
+    const bool positiveHalf = input >= 0.0f;
+    const float vds = std::abs(input) * drive;
+
+    // Each half-cycle is carried by one device in the matched dual-N JFET
+    // package. The two sides retain their small, realistic VGS(off)/IDSS
+    // mismatch instead of being forced into a perfectly symmetric clip curve.
+    const float vgsOff = positiveHalf ? pair.vgsOffPositive : pair.vgsOffNegative;
+    const float idss = positiveHalf ? pair.idssPositiveMilliAmps
+                                    : pair.idssNegativeMilliAmps;
+    const float currentMilliAmps = jfetCurrentMilliAmps(
+        vds, vgsOff, idss, pair.outputConductance);
+
+    // The following effective transimpedance is expressed in kOhms:
+    // mA * kOhm = volts. It represents the LF353 current-to-voltage feedback
+    // around the clipper stage; 0.33 kOhm is a normalized model value used
+    // to start calibration against the service-manual waveform checkpoints.
+    const float outputVolts = currentMilliAmps * pair.transimpedanceKOhms;
+    return std::copysign(outputVolts, input);
+}
+
+float GK250MLDSP::lf353OutputLimit(float input) noexcept
+{
+    // LF353 stages run from split rails. Keep the output inside a realistic
+    // normalized swing while leaving the JFET current limit as the main clipper.
+    return std::clamp(input, -lf353SupplyLimit, lf353SupplyLimit);
 }
 
 float GK250MLDSP::processSample(float input) noexcept
 {
     float x = inputHighPass.process(input);
     x = inputLowPass.process(x);
-    x = preEmphasis.process(x);
+    x = preDistortionNotch.process(x);
 
-    // Fixed mid-voicing between the more open Crunch response and the fuller
-    // three-stage Lead response. All three FET-like current-limiter stages
-    // remain in circuit; their drive is deliberately lower than a full-Lead
-    // calibration. These are tuning constants, not claimed factory values.
-    x *= 1.35f;
-    x = currentLimiterPair(x * 1.12f, 0.84f,  0.018f);
-    x = currentLimiterPair(x * 1.22f, 0.83f, -0.012f);
-    x = currentLimiterPair(x * 1.15f, 0.82f,  0.014f);
+    // Lead Channel B: LF353 drive amplifier followed by three J406 dual-JFET
+    // current-regulator clippers. Each stage has its own trim/drive value.
+    x = currentClipper(x, drive1, clipper1);
+    x = lf353OutputLimit(x);
+
+    x = currentClipper(x, drive2, clipper2);
+    x = lf353OutputLimit(x);
+
+    x = currentClipper(x, drive3, clipper3);
+    x = lf353OutputLimit(x);
 
     x = leadPostLowPass.process(x);
     x = dcBlocker.process(x);
-    return x;
-}
+
+    // Keep output level broadly comparable as the three internal drive trims
+    // are advanced. The nonlinear compression and harmonic content remain.
+    return x * outputCompensation;
 }

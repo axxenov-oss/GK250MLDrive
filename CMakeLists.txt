@@ -56,6 +56,8 @@ if (GK250ML_BUILD_PLUGIN)
         VST3_CATEGORIES Fx Distortion
         AU_MAIN_TYPE kAudioUnitType_Effect)
 
+    juce_generate_juce_header(GK250MLDrive)
+
     target_sources(GK250MLDrive PRIVATE
         Source/PluginProcessor.cpp
         Source/PluginProcessor.h

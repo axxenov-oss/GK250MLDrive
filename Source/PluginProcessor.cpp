@@ -9,7 +9,7 @@ GK250MLDriveAudioProcessor::createParameterLayout()
         juce::ParameterID { "gain", 1 },
         "Lead Gain",
         juce::NormalisableRange<float>(0.0f, 10.0f, 0.01f),
-        8.0f,
+        7.9f,
         juce::AudioParameterFloatAttributes().withLabel(" "));
     return layout;
 }
@@ -45,7 +45,7 @@ void GK250MLDriveAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
 
     gainSmoother.reset(osRate, 0.025);
     const auto* gain = parameters.getRawParameterValue("gain");
-    const float initialGain = gain != nullptr ? gain->load() : 8.0f;
+    const float initialGain = gain != nullptr ? gain->load() : 7.9f;
     gainSmoother.setCurrentAndTargetValue(initialGain);
     for (auto& channelDsp : dsp)
         channelDsp.setGain(initialGain);

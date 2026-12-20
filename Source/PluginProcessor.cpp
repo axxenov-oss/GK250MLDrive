@@ -10,7 +10,7 @@ GK250MLDriveAudioProcessor::createParameterLayout()
         "Lead Gain",
         juce::NormalisableRange<float>(0.0f, 10.0f, 0.01f),
         7.9f,
-        juce::AudioParameterFloatAttributes().withLabel(" "));
+        juce::AudioParameterFloatAttributes().withLabel(" ")));
     return layout;
 }
 

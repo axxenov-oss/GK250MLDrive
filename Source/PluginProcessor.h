@@ -33,11 +33,16 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
+    juce::AudioProcessorValueTreeState& getParameters() noexcept { return parameters; }
+
 private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
     static constexpr int oversamplingOrder = 2; // 4x
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
     gk250ml::GK250MLDSP dsp[2];
-    double currentSampleRate = 44100.0;
+    juce::AudioProcessorValueTreeState parameters;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> gainSmoother;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GK250MLDriveAudioProcessor)
 };

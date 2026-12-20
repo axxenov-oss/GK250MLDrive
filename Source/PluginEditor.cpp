@@ -1,7 +1,7 @@
 #include "PluginEditor.h"
 
 GK250MLDriveAudioProcessorEditor::GK250MLDriveAudioProcessorEditor(GK250MLDriveAudioProcessor& p)
-    : AudioProcessorEditor(&p), processor(p)
+    : AudioProcessorEditor(&p)
 {
     setSize(440, 290);
 
@@ -28,7 +28,7 @@ GK250MLDriveAudioProcessorEditor::GK250MLDriveAudioProcessorEditor(GK250MLDriveA
     addAndMakeVisible(gainSlider);
 
     gainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
-        processor.getParameters(), "gain", gainSlider);
+        p.getParameters(), "gain", gainSlider);
 }
 
 void GK250MLDriveAudioProcessorEditor::paint(juce::Graphics& g)

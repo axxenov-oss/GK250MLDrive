@@ -80,7 +80,6 @@ void Biquad::setPeaking(double sampleRate, double frequency, double gainDb, doub
 
 float Biquad::process(float input) noexcept
 {
-    // Transposed Direct Form II.
     const double x = static_cast<double>(input);
     const double y = b0 * x + z1;
     z1 = b1 * x - a1 * y + z2;
@@ -91,21 +90,11 @@ float Biquad::process(float input) noexcept
 void GK250MLDSP::prepare(double oversampledSampleRate) noexcept
 {
     fs = std::max(oversampledSampleRate, 48000.0);
-
-    // GK's input buffer: approximately 50 Hz high-pass and 30 kHz low-pass.
     inputHighPass.setHighPass(fs, 50.0, 0.7071067811865476);
     inputLowPass.setLowPass(fs, 30000.0, 0.7071067811865476);
-
-    // Channel B's pre-distortion voicing has a mid-cut centred around 200 Hz.
-    // The depth is a fixed reference setting; no tone controls are exposed.
     preDistortionNotch.setPeaking(fs, 200.0, -3.4, 0.78);
-
-    // Lead branch post-distortion filter: second-order low-pass close to 3 kHz.
     leadPostLowPass.setLowPass(fs, 3000.0, 0.7071067811865476);
-
-    // Small DC blocker models the coupled analogue stages and prevents DC drift.
     dcBlocker.setHighPass(fs, 8.0, 0.7071067811865476);
-
     reset();
     setGain(gain);
 }
@@ -124,18 +113,17 @@ void GK250MLDSP::setGain(float newGain) noexcept
     gain = std::clamp(newGain, 0.0f, 10.0f);
     const float g = gain / 10.0f;
 
-    // The single user control acts as a macro for the three Channel-B
-    // gain/trim points (R36, R37 and R35 in the service procedure).
-    // Factory calibration measures U6, U10 and the low-input U10 condition;
-    // these stage-drive curves are our normalized digital mapping of those
-    // three interacting adjustments, not literal resistor values.
+    // One front-panel macro adjusts the three Channel-B gain trim points.
+    // These are normalized drive mappings; R35/R36/R37 values are not copied
+    // directly because exact pot tapers and loading require solving the full
+    // board network and then checking it against a physical amplifier.
     drive1 = 1.0f + 3.3f * g;
     drive2 = 1.0f + 3.0f * g;
     drive3 = 1.0f + 2.6f * g;
 
-    // Fixed post-level compensation: changing Gain primarily changes
-    // distortion/compression rather than simply making the plug-in louder.
-    outputCompensation = 1.0f / (1.0f + 0.45f * gain);
+    // Level-match the processed signal over the useful Lead range so Gain
+    // primarily changes saturation/texture rather than raw loudness.
+    outputCompensation = 1.0f / (1.0f + 0.65f * gain);
 }
 
 float GK250MLDSP::jfetCurrentMilliAmps(float vds, float vgsOff,
@@ -146,19 +134,14 @@ float GK250MLDSP::jfetCurrentMilliAmps(float vds, float vgsOff,
     const float pinchOff = std::max(vgsOff, 0.25f);
     const float normalizedVds = magnitude / pinchOff;
 
-    // JFET square-law in the ohmic region (VDS < |VP|), reaching IDSS at
-    // pinch-off with zero slope. Beyond pinch-off the device is a current
-    // regulator; a small output-conductance term prevents an ideal hard rail.
+    // J406 output law with VGS tied to source:
+    // ohmic region: ID/IDSS = 2u - u^2, u = VDS/|VP|;
+    // saturation: ID approaches IDSS, with finite output conductance.
     float normalizedCurrent = 0.0f;
     if (normalizedVds < 1.0f)
-    {
-        normalizedCurrent = 2.0f * normalizedVds
-                          - normalizedVds * normalizedVds;
-    }
+        normalizedCurrent = 2.0f * normalizedVds - normalizedVds * normalizedVds;
     else
-    {
         normalizedCurrent = 1.0f + outputConductance * (magnitude - pinchOff);
-    }
 
     return std::max(0.0f, normalizedCurrent) * idssMilliAmps;
 }
@@ -168,28 +151,21 @@ float GK250MLDSP::currentClipper(float input, float drive,
 {
     const bool positiveHalf = input >= 0.0f;
     const float vds = std::abs(input) * drive;
-
-    // Each half-cycle is carried by one device in the matched dual-N JFET
-    // package. The two sides retain their small, realistic VGS(off)/IDSS
-    // mismatch instead of being forced into a perfectly symmetric clip curve.
     const float vgsOff = positiveHalf ? pair.vgsOffPositive : pair.vgsOffNegative;
     const float idss = positiveHalf ? pair.idssPositiveMilliAmps
                                     : pair.idssNegativeMilliAmps;
     const float currentMilliAmps = jfetCurrentMilliAmps(
         vds, vgsOff, idss, pair.outputConductance);
 
-    // The following effective transimpedance is expressed in kOhms:
-    // mA * kOhm = volts. It represents the LF353 current-to-voltage feedback
-    // around the clipper stage; 0.33 kOhm is a normalized model value used
-    // to start calibration against the service-manual waveform checkpoints.
+    // Effective transimpedance used to map the current-regulator law into the
+    // surrounding op-amp feedback network. This normalized value is a model
+    // coefficient, not a claimed factory resistor value.
     const float outputVolts = currentMilliAmps * pair.transimpedanceKOhms;
     return std::copysign(outputVolts, input);
 }
 
 float GK250MLDSP::lf353OutputLimit(float input) noexcept
 {
-    // LF353 stages run from split rails. Keep the output inside a realistic
-    // normalized swing while leaving the JFET current limit as the main clipper.
     return std::clamp(input, -lf353SupplyLimit, lf353SupplyLimit);
 }
 
@@ -199,8 +175,8 @@ float GK250MLDSP::processSample(float input) noexcept
     x = inputLowPass.process(x);
     x = preDistortionNotch.process(x);
 
-    // Lead Channel B: LF353 drive amplifier followed by three J406 dual-JFET
-    // current-regulator clippers. Each stage has its own trim/drive value.
+    // Channel B / Lead signal path: three cascaded J406 current-regulator
+    // clippers, with LF353-stage output limits between nonlinear sections.
     x = currentClipper(x, drive1, clipper1);
     x = lf353OutputLimit(x);
 
@@ -212,8 +188,6 @@ float GK250MLDSP::processSample(float input) noexcept
 
     x = leadPostLowPass.process(x);
     x = dcBlocker.process(x);
-
-    // Keep output level broadly comparable as the three internal drive trims
-    // are advanced. The nonlinear compression and harmonic content remain.
     return x * outputCompensation;
+}
 }

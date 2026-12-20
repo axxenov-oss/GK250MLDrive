@@ -85,14 +85,14 @@ int main()
 
     gk250ml::GK250MLDSP lead;
     lead.prepare(192000.0);
-    lead.setGain(8.0f);
+    lead.setGain(7.9f);
     const auto leadMetrics = measure(lead, 0.18f);
 
     std::cout << "GK250ML J406 Lead model test\n"
               << "  Gain 0: RMS=" << cleanMetrics.rms
               << " THD=" << cleanMetrics.thd
               << " peak=" << cleanMetrics.peak << "\n"
-              << "  Gain 8: RMS=" << leadMetrics.rms
+              << "  Gain 7.9: RMS=" << leadMetrics.rms
               << " THD=" << leadMetrics.thd
               << " peak=" << leadMetrics.peak << "\n";
 

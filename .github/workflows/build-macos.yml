@@ -1,0 +1,109 @@
+name: Build 250ML Drive for macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show macOS toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          cmake --version
+          ninja --version
+
+      - name: Configure universal Release build
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DGK250ML_BUILD_PLUGIN=ON \
+            -DGK250ML_BUILD_TESTS=ON
+
+      - name: Build plug-in formats
+        run: cmake --build build --config Release --parallel 3
+
+      - name: Run DSP tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package plug-ins and verify universal architectures
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf package dist
+          mkdir -p package dist
+
+          VST3_PATH="$(find build -type d -name '*.vst3' -print -quit)"
+          if [[ -z "$VST3_PATH" ]]; then
+            echo "VST3 bundle was not produced" >&2
+            exit 1
+          fi
+          ditto "$VST3_PATH" "package/$(basename "$VST3_PATH")"
+
+          VST3_EXECUTABLE="$(find "$VST3_PATH/Contents/MacOS" -type f -print -quit)"
+          if [[ -z "$VST3_EXECUTABLE" ]]; then
+            echo "VST3 executable was not found" >&2
+            exit 1
+          fi
+          ARCHS="$(lipo -archs "$VST3_EXECUTABLE")"
+          echo "VST3 architectures: $ARCHS"
+          [[ "$ARCHS" == *arm64* ]] || { echo "arm64 slice missing" >&2; exit 1; }
+          [[ "$ARCHS" == *x86_64* ]] || { echo "x86_64 slice missing" >&2; exit 1; }
+
+          AU_PATH="$(find build -type d -name '*.component' -print -quit)"
+          if [[ -n "$AU_PATH" ]]; then
+            ditto "$AU_PATH" "package/$(basename "$AU_PATH")"
+          fi
+
+          cat > package/INSTALL_RU.txt <<'EOF'
+          250ML Drive — установка на macOS
+
+          VST3:
+            Скопируйте «250ML Drive.vst3» в:
+            ~/Library/Audio/Plug-Ins/VST3/
+
+          Audio Unit:
+            Скопируйте «250ML Drive.component» в:
+            ~/Library/Audio/Plug-Ins/Components/
+
+          Затем перезапустите DAW или выполните повторное сканирование плагинов.
+          Сборка универсальная: Intel x86_64 и Apple Silicon arm64.
+          Минимальная целевая версия macOS: 11.0.
+          Этот CI-архив не подписан Developer ID и не нотарифицирован Apple.
+          Это поведенческая GK 250ML-inspired модель, не точная копия схемы.
+          Кабинет и динамик не эмулируются.
+          EOF
+
+          ditto -c -k --sequesterRsrc --keepParent package dist/250ML-Drive-macOS-universal.zip
+          shasum -a 256 dist/250ML-Drive-macOS-universal.zip | tee dist/SHA256SUMS.txt
+
+      - name: Upload ready-to-install macOS package
+        uses: actions/upload-artifact@v4
+        with:
+          name: 250ML-Drive-macOS-universal
+          path: |
+            dist/250ML-Drive-macOS-universal.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

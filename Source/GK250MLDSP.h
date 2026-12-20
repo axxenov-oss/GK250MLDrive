@@ -69,11 +69,11 @@ private:
     JfetPair clipper2 { 1.69f, 1.73f, 2.55f, 2.45f, 0.33f, 0.006f };
     JfetPair clipper3 { 1.67f, 1.71f, 2.60f, 2.40f, 0.33f, 0.006f };
 
-    float gain = 8.0f;
-    float drive1 = 3.64f;
-    float drive2 = 3.40f;
-    float drive3 = 3.08f;
-    float outputCompensation = 0.1613f;
+    float gain = 7.9f;
+    float drive1 = 3.607f;
+    float drive2 = 3.370f;
+    float drive3 = 3.054f;
+    float outputCompensation = 0.1630f;
     double fs = 192000.0;
 };
 }

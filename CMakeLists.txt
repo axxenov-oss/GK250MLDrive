@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GK250MLDrive VERSION 0.1.0 LANGUAGES C CXX)
+project(GK250MLDrive VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,7 +44,7 @@ if (GK250ML_BUILD_PLUGIN)
         PLUGIN_MANUFACTURER_CODE Oaob
         PLUGIN_CODE Gk25
         PRODUCT_NAME "250ML Drive"
-        DESCRIPTION "Fixed-voice GK 250ML-inspired Lead/Crunch preamp"
+        DESCRIPTION "GK 250ML Channel B JFET Lead preamp model"
         VERSION "${PROJECT_VERSION}"
         FORMATS ${GK250ML_FORMATS}
         IS_SYNTH FALSE
